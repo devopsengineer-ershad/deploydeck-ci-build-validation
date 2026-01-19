@@ -1,0 +1,75 @@
+variables:
+  - group: build-validation-project
+pr:
+ branches:
+   include:
+     - main
+
+
+trigger: none
+pool: AzureAnchors
+
+jobs:
+  - job: tflintscanning
+    displayName: tflint scanning
+    steps:
+    - task: PowerShell@2
+      inputs:
+        targetType: 'inline'
+        script: |
+          cd "$(System.DefaultWorkingDirectory)/."
+                tflint --init
+                tflint --recursive
+  - job: tfsecscanning
+    displayName: tfsec scanning
+    steps:
+    - task: tfsec@1
+      inputs:
+        version: 'v1.26.0'
+        dir: '$(System.DefaultWorkingDirectory)/.'
+
+  - job: terraforminit
+    displayName: terraform init
+    steps:
+    - task: TerraformTask@5
+      inputs:
+        provider: 'azurerm'
+        command: 'init'
+        workingDirectory: '$(System.DefaultWorkingDirectory)/.'
+        backendServiceArm: '$(service-connection)'
+        backendAzureRmResourceGroupName: '$(backend-resource-group)'
+        backendAzureRmStorageAccountName: '$(backend-storage)'
+        backendAzureRmContainerName: '$(storage-container)'
+        backendAzureRmKey: '$(backend-storage-key)'
+    - task: PublishPipelineArtifact@1
+      inputs:
+        targetPath: '$(System.DefaultWorkingDirectory)/.'
+        artifact: 'tf-init-artifact'
+        publishLocation: 'pipeline'
+  - job: terraformplan
+    dependsOn: terraforminit
+    displayName: terraform plan
+    steps:
+    - task: DownloadPipelineArtifact@2
+      inputs:
+        buildType: 'current'
+        artifactName: 'tf-init-artifact'
+        targetPath: '$(Pipeline.Workspace)'
+    - task: PowerShell@2
+      inputs:
+        targetType: 'inline'
+        script: |
+          $artifactPath = "$(Pipeline.Workspace)\tf-init-artifact"
+          
+    # - task: Bash@3
+    #   inputs:
+    #     targetType: 'inline'
+    #     script: |
+    #       cd "$(Pipeline.Workspace)/tf-init-artifact"
+    #       chmod -R +x .terraform/providers
+    - task: TerraformTask@5
+      inputs:
+        provider: 'azurerm'
+        command: 'plan'
+        workingDirectory: '$(Pipeline.Workspace)'
+        environmentServiceNameAzureRM: '$(service-connection)'
